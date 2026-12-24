@@ -9,11 +9,20 @@ def index():
 
 @app.route('/api/crawl', methods=['POST'])
 def crawl():
-    data = request.get_json()
+    data = request.get_json() or {}
     url = data.get('url')
     
     if not url:
         return jsonify({'error': 'URL kanála je povinná.'}), 400
+
+    raw_limit = data.get('limit', 290)
+    try:
+        limit = int(raw_limit)
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Počet videí musí byť celé číslo.'}), 400
+
+    if limit < 1 or limit > 300:
+        return jsonify({'error': 'Počet videí musí byť v rozsahu od 1 do 300.'}), 400
 
     # Ak ide o domovskú URL kanála, pridáme /videos pre získanie long-form videí
     if '@' in url and not url.endswith('/videos'):
@@ -27,13 +36,13 @@ def crawl():
     try:
         import yt_dlp
         
-        # Nastavenia pre yt-dlp - získame až 290 videí z kanála (vyžaduje yt-dlp master branch)
+        # Nastavenia pre yt-dlp - získame zvolený počet videí z kanála (max 300, vyžaduje yt-dlp master branch)
         ydl_opts = {
             'extract_flat': 'in_playlist',
             'quiet': True,
             'ignoreerrors': True,
             'no_warnings': True,
-            'playlistend': 290
+            'playlistend': limit
         }
         
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -55,6 +64,7 @@ def crawl():
             unique_ids = list(dict.fromkeys(video_ids))
             videos = [f"https://www.youtube.com/watch?v={vid}" for vid in unique_ids]
             
+        videos = videos[:limit]
         return jsonify({'videos': videos})
     except Exception as e:
         return jsonify({'error': f"Chyba na strane servera: {str(e)}"}), 500
