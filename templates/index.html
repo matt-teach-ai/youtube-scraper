@@ -20,6 +20,35 @@
                     Crawl (Skenovať)
                 </button>
             </div>
+
+            <!-- Výber počtu videí (limit pre NotebookLM) -->
+            <div class="mt-4 pt-4 border-t border-gray-100">
+                <label for="video-limit" class="block text-sm font-medium text-gray-700 mb-2">Počet odkazov na scrapovanie</label>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" data-limit="20" class="limit-preset px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition">
+                        20
+                    </button>
+                    <button type="button" data-limit="50" class="limit-preset px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition">
+                        50 (NotebookLM Free)
+                    </button>
+                    <button type="button" data-limit="100" class="limit-preset px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition">
+                        100
+                    </button>
+                    <button type="button" data-limit="200" class="limit-preset px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition">
+                        200
+                    </button>
+                    <button type="button" data-limit="300" class="limit-preset px-3 py-1.5 text-sm font-medium rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition">
+                        300 (NotebookLM Pro)
+                    </button>
+                    <div class="flex items-center gap-2 sm:ml-auto">
+                        <span class="text-sm text-gray-600">Vlastný počet:</span>
+                        <input type="number" id="video-limit" min="1" max="300" value="300"
+                            class="w-24 px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-red-500">
+                    </div>
+                </div>
+                <p class="text-xs text-gray-500 mt-1.5">Rozsah: 1 až 300 videí (tip: 50 pre NotebookLM Free, 300 pre platenú verziu).</p>
+            </div>
+
             <p id="status-msg" class="text-sm mt-3 text-gray-600 hidden">Pripravené...</p>
             
             <!-- Progress Bar Container -->
@@ -57,8 +86,60 @@
         const progressContainer = document.getElementById('progress-container');
         const progressBar = document.getElementById('progress-bar');
         const progressText = document.getElementById('progress-text');
+        const videoLimitInput = document.getElementById('video-limit');
+        const limitPresets = document.querySelectorAll('.limit-preset');
 
         let progressInterval;
+
+        function updatePresetHighlight(activeValue) {
+            limitPresets.forEach(btn => {
+                const isActive = Number(btn.dataset.limit) === Number(activeValue);
+                btn.classList.toggle('bg-red-600', isActive);
+                btn.classList.toggle('text-white', isActive);
+                btn.classList.toggle('border-red-600', isActive);
+                btn.classList.toggle('hover:bg-red-700', isActive);
+                btn.classList.toggle('bg-white', !isActive);
+                btn.classList.toggle('text-gray-700', !isActive);
+                btn.classList.toggle('border-gray-300', !isActive);
+                btn.classList.toggle('hover:bg-gray-50', !isActive);
+            });
+        }
+
+        function saveLimitPreference(value) {
+            try {
+                localStorage.setItem('ytScraperLimit', String(value));
+            } catch (e) {
+                // Ignorovať ak je localStorage nedostupné
+            }
+        }
+
+        // Obnovenie naposledy zvoleného limitu
+        try {
+            const savedLimit = parseInt(localStorage.getItem('ytScraperLimit'), 10);
+            if (!isNaN(savedLimit) && savedLimit >= 1 && savedLimit <= 300) {
+                videoLimitInput.value = savedLimit;
+            }
+        } catch (e) {
+            // Ignorovať ak je localStorage nedostupné
+        }
+        updatePresetHighlight(videoLimitInput.value);
+
+        limitPresets.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const val = parseInt(btn.dataset.limit, 10);
+                videoLimitInput.value = val;
+                updatePresetHighlight(val);
+                saveLimitPreference(val);
+            });
+        });
+
+        videoLimitInput.addEventListener('input', () => {
+            updatePresetHighlight(videoLimitInput.value);
+            const val = parseInt(videoLimitInput.value, 10);
+            if (!isNaN(val) && val >= 1 && val <= 300) {
+                saveLimitPreference(val);
+            }
+        });
 
         crawlBtn.addEventListener('click', async () => {
             const url = channelUrlInput.value.trim();
@@ -67,12 +148,21 @@
                 return;
             }
 
+            const limit = parseInt(videoLimitInput.value, 10);
+            if (isNaN(limit) || limit < 1 || limit > 300) {
+                alert('Prosím zadaj platný počet videí v rozsahu 1 až 300.');
+                videoLimitInput.focus();
+                return;
+            }
+            saveLimitPreference(limit);
+
             // Nastavenie UI počas načítavania
             crawlBtn.disabled = true;
             crawlBtn.classList.add('opacity-50', 'cursor-not-allowed');
             crawlBtn.textContent = 'Skenujem...';
             
-            statusMsg.textContent = 'Prebieha hĺbkové skenovanie videí z kanála. Odhadovaný čas: 5 až 15 sekúnd...';
+            const estimatedTime = limit <= 50 ? '2 až 6 sekúnd' : '5 až 15 sekúnd';
+            statusMsg.textContent = `Prebieha skenovanie až ${limit} videí z kanála. Odhadovaný čas: ${estimatedTime}...`;
             statusMsg.classList.remove('hidden', 'text-red-500', 'text-green-600', 'text-orange-500');
             statusMsg.classList.add('text-blue-500');
             
@@ -105,7 +195,7 @@
                 const response = await fetch('/api/crawl', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url: url })
+                    body: JSON.stringify({ url: url, limit: limit })
                 });
 
                 const data = await response.json();
